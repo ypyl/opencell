@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-21
+goal: "security-limits: bound untrusted workbook parsing and refuse hostile files consistently"
+x-level: L0
+skip_specs: true

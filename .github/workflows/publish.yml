@@ -1,0 +1,74 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - 'opencell-v*'
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Show the npm version
+        run: npm --version
+      - name: Point npm at the public registry
+        run: echo "registry=https://registry.npmjs.org/" >> "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+      - run: npm ci
+      - name: Check the release tag and set the version
+        id: release
+        run: |
+          version=$(node scripts/check-release.mjs "$GITHUB_REF_NAME")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          npm version "$version" --no-git-tag-version --allow-same-version
+      - name: Require the tag on trunk
+        run: |
+          git fetch --no-tags origin master
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - name: Publish to npm
+        run: |
+          version="${{ steps.release.outputs.version }}"
+          if npm view "opencell@$version" version >/dev/null 2>&1; then
+            echo "opencell@$version already exists; skipping publish"
+          else
+            npm publish --provenance --access public
+          fi
+      - name: Smoke the published package
+        run: |
+          version="${{ steps.release.outputs.version }}"
+          directory=$(mktemp -d)
+          cd "$directory"
+          for attempt in $(seq 1 60); do
+            if npm view "opencell@$version" version >/dev/null 2>&1; then
+              npm init -y >/dev/null
+              npm install --ignore-scripts "opencell@$version"
+              test -f node_modules/opencell/dist/styles.css
+              node --input-type=module -e "import { OpencellViewer } from 'opencell'; if (typeof OpencellViewer !== 'function') process.exit(1); console.log('opencell', process.argv[1], 'ok')" "$version"
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes

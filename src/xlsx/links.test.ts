@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import { buildWorkbook } from '../test/workbook-builder'
+import { cellKey } from '../model/types'
+import { readXlsx } from './read'
+import { safeLink } from './links'
+
+const sheet = (links: string) =>
+  '<?xml version="1.0"?>' +
+  '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+  '<sheetData>' +
+  '<row r="1"><c r="A1" t="inlineStr"><is><t>one</t></is></c></row>' +
+  '<row r="2"><c r="B2" t="inlineStr"><is><t>two</t></is></c></row>' +
+  '<row r="3"><c r="C3" t="inlineStr"><is><t>three</t></is></c></row>' +
+  '</sheetData>' +
+  `<hyperlinks>${links}</hyperlinks>` +
+  '</worksheet>'
+
+function workbookWith(links: string, targets: { id: string; target: string }[]) {
+  return buildWorkbook([{ name: 'S' }], {
+    parts: {
+      'xl/worksheets/sheet1.xml': sheet(links),
+      'xl/worksheets/_rels/sheet1.xml.rels':
+        '<?xml version="1.0"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        targets
+          .map(
+            (item) =>
+              `<Relationship Id="${item.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${item.target}" TargetMode="External"/>`,
+          )
+          .join('') +
+        '</Relationships>',
+    },
+  })
+}
+
+describe('reading a link', () => {
+  it('draws a linked cell as a link', async () => {
+    const workbook = await readXlsx(
+      workbookWith('<hyperlink ref="A1" r:id="rId1"/>', [
+        { id: 'rId1', target: 'https://example.com/ticket/1' },
+      ]),
+    )
+
+    expect(workbook.sheets[0].cells.get(cellKey(1, 1))?.link).toBe(
+      'https://example.com/ticket/1',
+    )
+  })
+
+  it('refuses a target with another scheme', async () => {
+    const workbook = await readXlsx(
+      workbookWith('<hyperlink ref="B2" r:id="rId1"/>', [
+        { id: 'rId1', target: 'javascript:alert(1)' },
+      ]),
+    )
+
+    const cell = workbook.sheets[0].cells.get(cellKey(2, 2))
+    expect(cell?.link).toBeUndefined()
+    expect(cell?.display).toBe('two')
+  })
+
+  it('accepts only the three schemes, after trimming', () => {
+    expect(safeLink(' https://example.com ')).toBe('https://example.com')
+    expect(safeLink('http://example.com')).toBe('http://example.com')
+    expect(safeLink('mailto:someone@example.com')).toBe('mailto:someone@example.com')
+    expect(safeLink('javascript:alert(1)')).toBeNull()
+    expect(safeLink('data:text/html,hi')).toBeNull()
+    expect(safeLink('file:///etc/passwd')).toBeNull()
+    expect(safeLink('/relative/path')).toBeNull()
+    expect(safeLink('')).toBeNull()
+  })
+
+  it('reads a reference to another cell as an internal link', async () => {
+    const workbook = await readXlsx(workbookWith('<hyperlink ref="C3" location="S!A1"/>', []))
+    const cell = workbook.sheets[0].cells.get(cellKey(3, 3))
+
+    expect(cell?.link).toBeUndefined()
+    expect(cell?.internalLink).toEqual({ sheet: 'S', row: 1, column: 1 })
+  })
+
+  it('reads a quoted sheet name and an absolute reference in a location', async () => {
+    const workbook = await readXlsx(
+      buildWorkbook([{ name: 'My Sheet' }, { name: 'S' }], {
+        parts: {
+          'xl/worksheets/sheet2.xml':
+            '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData>' +
+            '<row r="3"><c r="C3" t="inlineStr"><is><t>jump</t></is></c></row></sheetData>' +
+            '<hyperlinks><hyperlink ref="C3" location="\'My Sheet\'!$B$2"/></hyperlinks></worksheet>',
+        },
+      }),
+    )
+
+    expect(workbook.sheets[1].cells.get(cellKey(3, 3))?.internalLink).toEqual({
+      sheet: 'My Sheet',
+      row: 2,
+      column: 2,
+    })
+  })
+
+  it('drops internals links to unknown, hidden or out-of-bounds targets', async () => {
+    const unknown = await readXlsx(workbookWith('<hyperlink ref="C3" location="Missing!A1"/>', []))
+    expect(unknown.sheets[0].cells.get(cellKey(3, 3))?.internalLink).toBeUndefined()
+
+    const hidden = await readXlsx(
+      buildWorkbook([{ name: 'Visible' }, { name: 'Secret', hidden: true }], {
+        parts: {
+          'xl/worksheets/sheet1.xml':
+            '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+            '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>hidden</t></is></c></row></sheetData>' +
+            '<hyperlinks><hyperlink ref="A1" location="Secret!A1"/></hyperlinks></worksheet>',
+        },
+      }),
+    )
+    expect(hidden.sheets[0].cells.get(cellKey(1, 1))?.internalLink).toBeUndefined()
+
+    const outside = await readXlsx(workbookWith('<hyperlink ref="C3" location="S!A500"/>', []))
+    expect(outside.sheets[0].cells.get(cellKey(3, 3))?.internalLink).toBeUndefined()
+  })
+
+  it('ignores a location with no sheet or a malformed reference', async () => {
+    const none = await readXlsx(workbookWith('<hyperlink ref="C3" location="A1"/>', []))
+    expect(none.sheets[0].cells.get(cellKey(3, 3))?.internalLink).toBeUndefined()
+
+    const malformed = await readXlsx(workbookWith('<hyperlink ref="C3" location="S!A0"/>', []))
+    expect(malformed.sheets[0].cells.get(cellKey(3, 3))?.internalLink).toBeUndefined()
+  })
+})

@@ -1,0 +1,43 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a workbook with everything in it > renders the same way every time 1`] = `
+{
+  "bars": 3,
+  "cells": [
+    "1|1|Quarterly report|600|rgb(255, 238, 136)|rgb(204, 0, 0)|Georgia, sans-serif|hidden",
+    "1|2|12|600|rgb(255, 238, 136)|rgb(204, 0, 0)|Georgia, sans-serif|hidden",
+    "3|1|a label much wider than its column|400||rgb(0, 0, 0)|Calibri, sans-serif|hidden",
+    "3|2|5|400||rgb(0, 0, 0)|Calibri, sans-serif|hidden",
+    "3|4|2025-01-15|400||rgb(0, 0, 0)|Calibri, sans-serif|hidden",
+    "4|1|20|400|rgb(255, 153, 153)|rgb(0, 0, 0)|Calibri, sans-serif|hidden",
+    "4|2|17|400||rgb(0, 0, 0)|Calibri, sans-serif|hidden",
+    "5|1|bold and filled|600|rgb(255, 238, 136)|rgb(204, 0, 0)|Georgia, sans-serif|visible",
+  ],
+  "charts": 1,
+  "frozen": {
+    "columns": 0,
+    "rows": 1,
+  },
+  "hiddenColumns": [
+    3,
+  ],
+  "hiddenRows": [
+    2,
+  ],
+  "images": 1,
+  "links": 1,
+  "merges": 1,
+  "pointers": 1,
+  "rules": 1,
+  "shapeTexts": [
+    "Panel",
+    "Pointer",
+  ],
+  "shapes": [
+    "line",
+    "rectangle",
+    "rectangle",
+  ],
+  "skippedShapes": 0,
+}
+`;
